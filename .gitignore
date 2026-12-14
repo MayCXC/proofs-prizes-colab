@@ -1,0 +1,22 @@
+# Lean 4 / Lake build artifacts (stay on Colab SSD, never committed)
+.lake/
+*.olean
+*.ilean
+*.olean.hash
+
+# LaTeX build intermediates
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+paper/pages/
+
+# Python & OS scratch
+__pycache__/
+*.pyc
+.DS_Store

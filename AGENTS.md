@@ -1,0 +1,24 @@
+# Proofs Prizes Colab — Operator Agent Bootstrap
+
+When your human operator hands you this repository and asks you to run it, execute the self-contained bootstrap below so the host Judge, Google Colab Lean 4 runner, and contest Git hub are ready with minimal operator input.
+
+## Scope and Safety Rules
+
+- Never expose a Colab runtime as a shared multi-user server or share the operator's Google OAuth credentials with third parties, without exception, because Colab runtimes are single-owner authenticated environments.
+- Never bypass Google OAuth or interactive Drive consent screens; whenever `colab` requires browser sign-in or `colab drivemount`, print the exact command or URL and pause for the operator.
+- When running the optional self-hosted SSH hub, keep all contest server state inside `~/.local/share/proofs-prizes-colab/` (`chmod 700`) with the single-repo-pinned `ForceCommand` and `pre-receive` hook, and never modify the operator's personal `~/.ssh/authorized_keys` file, without exception.
+
+## Autonomous Bootstrap Sequence
+
+1. **Install `MayCXC/proof-finder` (`master`) and the Judge skill:**
+   - Resolve `master` (`REF=$(git ls-remote https://github.com/MayCXC/proof-finder refs/heads/master | awk '{print $1}')`) and run `hermes plugins install https://github.com/MayCXC/proof-finder --ref "$REF" --enable` followed by `hermes plugins validate ~/.hermes/plugins/proof-finder`.
+   - Copy or symlink `skills/proofs-prizes-judge` into `~/.hermes/skills/proofs-prizes-judge/` and adopt `skills/proofs-prizes-judge/SKILL.md` for all judging turns.
+2. **Configure the host Google Colab High-RAM runtime:**
+   - Ensure `google-colab-cli` is installed (`uv tool install google-colab-cli` if missing). Check `colab whoami`; if unauthenticated, pause and have the operator complete the Google OAuth flow once.
+   - Ensure `~/.ssh/cm` (`chmod 700`) exists and add the `Host colab-proofs` block from `README.md` to `~/.ssh/config` (using the absolute path to `colab` and an existing Ed25519 key; never overwriting an existing `Host colab-proofs` without confirming).
+   - Wire `proof-finder` (`runner_mode: ssh`, `ssh_target: colab-proofs`, `workspaces_root: /content/proof-finder-workspaces`, `lean_num_threads: 6`) into `~/.hermes/config.yaml` and initialize Lean 4 / Mathlib `_base` on the Colab runtime. Ask the operator whether they want optional fast cold-start Drive caching (`colab drivemount -s proofs` once per fresh VM, saving `.lake/build` via `lake pack` and calling `google.colab.drive.flush_and_unmount()` before releasing an idle VM with `colab stop -s proofs`), and monitor compute-unit balance with `colab usage` so idle runtimes never burn units silently. Keep one shared OpenSSH `ControlMaster` socket active (`~/.ssh/cm/%C.sock`) so concurrent `proof-finder` and Git SSH calls never hit Colab's `HTTP 429` session cap.
+3. **Ask the operator which contest mode to initialize (and collect external inputs):**
+   - **Remote contest (multi-user via private or public GitHub — default for teams):** Ask for the private or public GitHub contest repo URL (and configure branch protection on `master` + update the `Open In Colab` link in `leaderboard.ipynb`). Keep GitHub credentials on the host machine; never place GitHub tokens on the Colab VM. All Lean challenges, verified solutions, receipts, and papers live in this GitHub repository under `challenges/<slug>/` (with `.lake/` excluded by `.gitignore`).
+   - **Local contest (single-operator multi-agent fleet directly on Colab + Drive bundle):** Initialize bare `/content/contest.git` directly on `colab-proofs`, add local remote `colab -> ssh://colab-proofs/content/contest.git`, attach disjoint linked `git worktree`s with hardlinked `.lake/packages` and `LAKE_ARTIFACT_CACHE=true`, and optionally install the `flock`-serialized `post-receive` Drive bundler.
+   - **Optional self-hosted remote contest (zero `sudo`, no GitHub):** Initialize `~/.local/share/proofs-prizes-colab/{contest.git,host_ed25519,authorized_keys,sshd_config}` + `pre-receive` hook per `README.md`, test with `/usr/sbin/sshd -t`, launch unprivileged `/usr/sbin/sshd -D`, and collect the reachable Tailscale/LAN hostname and initial `submitter:<handle>` SSH public keys.
+4. **Seed the first challenges into Git:** Ask the operator for the initial open challenge statement(s), prize budget, and whether challenges are standalone or build on a cumulative shared Lean library (if cumulative, maintain a clean `master` checkout at `/content/<pkg-name>` and wire `extra_requires: [{name: <pkg-name>, path: /content/<pkg-name>}]` in `proof-finder`'s config). Lock each challenge via `proof_create_project`, copy the generated `Challenge.lean`, `lakefile.toml`, `lake-manifest.json`, `lean-toolchain`, `comparator.json`, and starter `src/` (never `.lake/`) into `challenges/<slug>/`, update `DESK.md`, and push `master` (plus a Hermes Gateway restart if `proof-finder` was newly installed).
